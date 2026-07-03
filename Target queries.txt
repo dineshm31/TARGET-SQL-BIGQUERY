@@ -1,0 +1,135 @@
+SELECT MIN(order_purchase_timestamp) AS first_record,
+MAX(order_purchase_timestamp) AS last_record
+FROM `scaler-dsml-rapido.Target.orders` 
+
+SELECT COUNT(DISTINCT c.customer_city) AS total_city, COUNT(DISTINCT c.customer_state) AS total_state 
+FROM `scaler-dsml-rapido.Target.orders` o 
+JOIN `scaler-dsml-rapido.Target.customers` c ON c.customer_id = o.customer_id
+
+
+SELECT EXTRACT(year FROM order_purchase_timestamp) AS YEAR, COUNT(*) AS NUMBER_OF_ORDERS 
+FROM `scaler-dsml-rapido.Target.orders` 
+GROUP BY EXTRACT(year FROM order_purchase_timestamp) 
+ORDER BY year ASC
+
+
+SELECT EXTRACT(month FROM order_purchase_timestamp) AS MONTH, COUNT(DISTINCT order_id) AS NUMBER_OF_ORDERS 
+FROM `scaler-dsml-rapido.Target.orders` 
+GROUP BY EXTRACT(month FROM order_purchase_timestamp) 
+ORDER BY number_of_orders desc
+
+
+
+WITH order_times AS 
+(SELECT order_purchase_timestamp, 
+EXTRACT(hour from order_purchase_timestamp) AS hours, 
+CASE 
+	WHEN EXTRACT(hour from order_purchase_timestamp) BETWEEN 0 AND 6 THEN 'DAWN' 
+	WHEN EXTRACT(hour from order_purchase_timestamp) BETWEEN 7 AND 12 THEN 'Mornings' 
+	WHEN EXTRACT(hour from order_purchase_timestamp) BETWEEN 13 AND 18 THEN 'Afternoon' 
+	WHEN EXTRACT(hour from order_purchase_timestamp) BETWEEN 19 AND 23 THEN 'Night' 
+END AS business_day 
+FROM `scaler-dsml-rapido.Target.orders` 
+ORDER BY hours ASC) 
+SELECT business_day, COUNT(*) AS number_of_orders 
+FROM order_times 
+GROUP BY business_day
+
+SELECT c.customer_state, 
+EXTRACT(month from o.order_purchase_timestamp) AS month, 
+COUNT(order_id) AS Number_of_orders 
+FROM `scaler-dsml-rapido.Target.orders` o 
+JOIN `scaler-dsml-rapido.Target.customers` c ON c.customer_id = o.customer_id 
+GROUP BY c.customer_state, EXTRACT(month from o.order_purchase_timestamp) 
+ORDER BY month ASC
+
+
+SELECT c.customer_state, COUNT(order_id) AS Number_of_orders 
+FROM `scaler-dsml-rapido.Target.orders` o 
+JOIN `scaler-dsml-rapido.Target.customers` c ON c.customer_id = o.customer_id 
+GROUP BY c.customer_state 
+ORDER BY number_of_orders DESC
+
+SELECT customer_state, COUNT(DISTINCT customer_id) Number_of_Customers 
+FROM `scaler-dsml-rapido.Target.customers` 
+GROUP BY customer_state 
+ORDER BY number_of_customers DESC
+
+WITH total_cost_year_wise AS 
+(
+SELECT EXTRACT(year FROM o.order_purchase_timestamp) AS year, 
+ROUND(SUM(p.payment_value)) AS total_cost, 
+FROM `scaler-dsml-rapido.Target.payments` p 
+JOIN `scaler-dsml-rapido.Target.orders` o ON o.order_id = p.order_id 
+WHERE EXTRACT(year FROM o.order_purchase_timestamp) IN (2017,2018) 
+AND EXTRACT(month FROM o.order_purchase_timestamp) BETWEEN 1 AND 8 
+GROUP BY EXTRACT(year FROM o.order_purchase_timestamp) 
+) 
+SELECT 
+ROUND(100 * (MAX(CASE WHEN year = 2018 THEN total_cost END)- MAX(CASE WHEN year = 2017 THEN total_cost END))
+/ MAX(CASE WHEN year = 2017 THEN total_cost END)) AS percentage 
+FROM total_cost_year_wise
+
+SELECT c.customer_state, 
+ROUND(SUM(oi.price),2) AS total_price, 
+ROUND(AVG(oi.price),2) AS average_price 
+FROM `scaler-dsml-rapido.Target.order_items` oi 
+JOIN `scaler-dsml-rapido.Target.orders` o ON oi.order_id = o.order_id 
+JOIN `scaler-dsml-rapido.Target.customers` c ON c.customer_id = o.customer_id 
+GROUP BY c.customer_state
+
+SELECT c.customer_state, 
+ROUND(SUM(oi.freight_value),2) AS total_freight, 
+ROUND(AVG(oi.freight_value),2) AS average_freight 
+FROM `scaler-dsml-rapido.Target.order_items` oi 
+JOIN `scaler-dsml-rapido.Target.orders` o ON oi.order_id = o.order_id 
+JOIN `scaler-dsml-rapido.Target.customers` c ON c.customer_id = o.customer_id 
+GROUP BY c.customer_state ORDER BY total_freight DESC
+
+SELECT order_id, order_purchase_timestamp,order_status, 
+order_delivered_customer_date, order_estimated_delivery_date, 
+TIMESTAMP_DIFF(order_delivered_customer_date,order_purchase_timestamp, DAY) AS
+time_to_deliver, 
+TIMESTAMP_DIFF(order_delivered_customer_date,order_estimated_delivery_date, DAY) AS diff_estimated_delivery 
+FROM `scaler-dsml-rapido.Target.orders`
+
+SELECT c.customer_state, ROUND(AVG(oi.freight_value),2) AS average_freight 
+FROM `scaler-dsml-rapido.Target.order_items` oi 
+JOIN `scaler-dsml-rapido.Target.orders` o ON oi.order_id = o.order_id 
+JOIN `scaler-dsml-rapido.Target.customers` c ON c.customer_id = o.customer_id 
+GROUP BY c.customer_state 
+ORDER BY average_freight DESC LIMIT 5
+
+SELECT c.customer_state, 
+ROUND(AVG(TIMESTAMP_DIFF(o.order_delivered_customer_date,o.order_purchase_timestamp, DAY)),2) AS average_time_to_deliver, 
+FROM `scaler-dsml-rapido.Target.orders` o 
+JOIN `scaler-dsml-rapido.Target.customers` c ON c.customer_id = o.customer_id 
+GROUP BY c.customer_state
+ORDER BY average_time_to_deliver DESC LIMIT 5
+
+SELECT c.customer_state,
+ROUND(AVG(TIMESTAMP_DIFF(o.order_delivered_customer_date,o.order_purchase_timestamp, DAY)),2) AS avg_actual_delivery,
+ROUND(AVG(TIMESTAMP_DIFF(o.order_estimated_delivery_date,o.order_purchase_timestamp, DAY)),2) AS avg_estimated_delivery,
+ROUND(AVG(TIMESTAMP_DIFF(o.order_delivered_customer_date,o.order_purchase_timestamp, DAY))-
+AVG(TIMESTAMP_DIFF(o.order_estimated_delivery_date,o.order_purchase_timestamp, DAY)),2) AS delivery_diff
+FROM `scaler-dsml-rapido.Target.orders` o
+JOIN `scaler-dsml-rapido.Target.customers` c ON c.customer_id = o.customer_id
+WHERE o.order_delivered_customer_date IS NOT NULL
+GROUP BY c.customer_state
+ORDER BY delivery_diff ASC
+LIMIT 5
+
+SELECT
+FORMAT_DATE('%Y-%m',DATE(o.order_purchase_timestamp)) AS month,
+p.payment_type,
+COUNT(DISTINCT o.order_id) AS total_orders
+FROM `scaler-dsml-rapido.Target.payments` p
+JOIN `scaler-dsml-rapido.Target.orders` o ON o.order_id = p.order_id
+GROUP BY month,p.payment_type
+ORDER BY month,total_orders DESC
+
+SELECT payment_type, payment_installments, COUNT(DISTINCT order_id) AS total_orders
+FROM `scaler-dsml-rapido.Target.payments`
+GROUP BY payment_type, payment_installments
+ORDER BY payment_type, payment_installments
+
